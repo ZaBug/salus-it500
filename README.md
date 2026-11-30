@@ -68,7 +68,8 @@ automations can use as a trigger for a fallback
 `number.*_temperature_offset` (and `_zone_2_temperature_offset` on two-zone
 systems) is the calibration the app offers: the thermostat adds it to the
 measured room temperature, -3 to +3 °C in 0.5 °C steps. Attributes `S17` / `S18`
-("Display offset (-3C ~ 3C)", 0 = -3 °C, 6 = 0, 12 = +3 °C)
+("Display offset (-3C ~ 3C)", 0 = -3 °C, 6 = 0, 12 = +3 °C). Confirmed by an
+owner: writing it from Home Assistant works, and the app shows the new value
 ([#7](https://github.com/ZaBug/salus-it500/issues/7)).
 
 The reported room temperature already includes the offset. To keep it in sync

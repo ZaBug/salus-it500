@@ -56,7 +56,7 @@ responses with the device id, user id and description replaced.
   while the iT300 link is lost (#6). Decode it as `None`, never show it.
 - **Temperature offset:** `S17` (zone 1) / `S18` (zone 2), 0-12 = -3..+3 °C in
   0.5 °C steps, 6 = no offset. The reported room temperature already includes
-  the offset (confirmed by an owner, #7). Write path not yet verified on the live unit.
+  the offset. Writing it works (both confirmed by an owner on zone 2, #7).
 - **Boost:** write the setpoint (optional) then `A91` = 1-3 hours; `A91=0`
   cancels. Not yet verified on the live unit: test only with the owner's consent,
   it starts the boiler.
