@@ -71,10 +71,11 @@ measured room temperature, -3 to +3 °C in 0.5 °C steps. Attributes `S17` / `S1
 ("Display offset (-3C ~ 3C)", 0 = -3 °C, 6 = 0, 12 = +3 °C)
 ([#7](https://github.com/ZaBug/salus-it500/issues/7)).
 
-Every change wakes the thermostat, like any command, and costs battery. If you
-keep it in sync with another sensor from an automation, change it only when the
-difference is at least 0.5 °C, and compare against the external sensor without
-the offset feeding back into the comparison.
+The reported room temperature already includes the offset. To keep it in sync
+with another sensor, remove the current offset first:
+`new offset = external - (room temperature - current offset)`, rounded to 0.5 °C.
+Every change wakes the thermostat, like any command, and costs battery, so write
+only when the rounded value differs from the current one.
 
 ## Boost
 
