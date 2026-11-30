@@ -26,6 +26,7 @@ def test_decode_recorded_device():
     assert state.firmware == "11.7"
     assert state.frost_temperature == 5.0
     assert state.description == "Home"
+    assert zone.temperature_offset == 0.0  # S17=6
     assert state.last_report_ms > 1_700_000_000_000
     assert state.plausible
 
@@ -91,3 +92,29 @@ def test_boost_writes():
     for hours in (0, 4):
         with pytest.raises(ValueError):
             model.boost_writes(model.Zone.ONE, hours, None)
+
+
+def test_zone2_without_reading_has_no_room_temperature():
+    # The iT500 reports 60.00 C for zone 2 while the iT300 link is lost (#6).
+    zone2 = model.decode(_attrs(S06="1", A84="2000", B84="6000", B85="2100")).zones[model.Zone.TWO]
+    assert zone2.room_temperature is None
+    assert zone2.setpoint == 21.0
+
+
+def test_temperature_offset():
+    state = model.decode(_attrs(S06="1", S17="0", S18="9"))
+    assert state.zone1.temperature_offset == -3.0
+    assert state.zones[model.Zone.TWO].temperature_offset == 1.5
+    assert model.decode(_attrs(S17="13")).zone1.temperature_offset is None
+    assert model.decode(_attrs()).zone1.temperature_offset is None
+    assert model.Zone.TWO.offset_attr == "S18"
+
+
+def test_offset_value():
+    assert model.offset_value(0) == "6"
+    assert model.offset_value(-3) == "0"
+    assert model.offset_value(3) == "12"
+    assert model.offset_value(0.5) == "7"
+    for offset in (-3.5, 3.5):
+        with pytest.raises(ValueError):
+            model.offset_value(offset)

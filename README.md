@@ -42,6 +42,7 @@ same data as the app, so the data is not the problem; what was missing:
 | `binary_sensor.*_battery` | Thermostat batteries low |
 | `binary_sensor.*_gateway_online` | Gateway connected to the Salus cloud |
 | `binary_sensor.*_frost_protection` | Frost protection active |
+| `number.*_temperature_offset` | Room temperature calibration, -3 to +3 °C in 0.5 °C steps (config) |
 | `button.*_refresh` | Wake the thermostat so it reports now |
 
 ### Zone 2
@@ -53,6 +54,29 @@ single-zone systems nothing is created. Confirmed by owners of two-zone systems
 (iT500 + iT300): both zones are discovered, and room temperature and setpoint
 update for each ([#1](https://github.com/ZaBug/salus-it500/issues/1),
 [#2](https://github.com/ZaBug/salus-it500/issues/2)).
+
+When the iT500 loses the radio link to the iT300, it reports a zone 2 room
+temperature of 60 °C (the same placeholder single-zone units carry). The
+integration does not show that value: `sensor.*_zone_2_room_temperature` becomes
+unavailable, the zone 2 climate entity has no current temperature, and
+`binary_sensor.*_zone_2_room_sensor` (problem, diagnostic) turns on, which
+automations can use as a trigger for a fallback
+([#6](https://github.com/ZaBug/salus-it500/issues/6)).
+
+## Temperature offset
+
+`number.*_temperature_offset` (and `_zone_2_temperature_offset` on two-zone
+systems) is the calibration the app offers: the thermostat adds it to the
+measured room temperature, -3 to +3 °C in 0.5 °C steps. Attributes `S17` / `S18`
+("Display offset (-3C ~ 3C)", 0 = -3 °C, 6 = 0, 12 = +3 °C). Confirmed by an
+owner: writing it from Home Assistant works, and the app shows the new value
+([#7](https://github.com/ZaBug/salus-it500/issues/7)).
+
+The reported room temperature already includes the offset. To keep it in sync
+with another sensor, remove the current offset first:
+`new offset = external - (room temperature - current offset)`, rounded to 0.5 °C.
+Every change wakes the thermostat, like any command, and costs battery, so write
+only when the rounded value differs from the current one.
 
 ## Boost
 
@@ -110,6 +134,7 @@ login fails, try the password without the special characters.
 | `A88` / `A89` / `A92` | Temporary hold / off / manual flags |
 | `A90`, `A91` | Frost protection active, boost hours left (write 1-3 to start, 0 to cancel) |
 | `B84`-`B94` | Zone 2, same layout as zone 1 |
+| `S17` / `S18` | Temperature offset zone 1 / zone 2 (0.5 °C steps, 6 = 0) |
 | `S06` | System type: 0 = CH1, 1 = CH1+CH2, 2 = CH1 + hot water |
 | `S03` | Battery: `0` = OK |
 | `online`, `rfrssi` | Gateway online, RF signal |

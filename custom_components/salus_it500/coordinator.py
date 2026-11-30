@@ -34,6 +34,7 @@ from .model import (
     boost_writes,
     decode,
     mode_writes,
+    offset_value,
     setpoint_value,
 )
 
@@ -196,3 +197,11 @@ class SalusCoordinator(DataUpdateCoordinator[ThermostatState]):
     async def async_cancel_boost(self, zone: Zone = Zone.ONE) -> None:
         """Stop a running boost."""
         await self._async_command([(zone.attr(BOOST_HOURS), "0")])
+
+    async def async_set_temperature_offset(self, offset: float, zone: Zone = Zone.ONE) -> None:
+        """Calibrate the zone's room temperature (-3 to +3 °C in 0.5 °C steps)."""
+        try:
+            value = offset_value(offset)
+        except ValueError as err:
+            raise HomeAssistantError(str(err)) from err
+        await self._async_command([(zone.offset_attr, value)])
