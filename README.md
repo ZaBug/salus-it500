@@ -8,7 +8,8 @@ the same cloud API the Salus iT500 mobile app uses. Setup from the UI, commands
 confirmed by the thermostat, and diagnostics that show how fresh the data is.
 
 > **Status: alpha.** Tested on one iT500 (single heating zone, thermostat
-> firmware `11.7`, gateway `1.5.2.0`). Please report what works on yours.
+> firmware `11.7`, gateway `1.5.2.0`); owners have confirmed two-zone systems
+> (iT500 + iT300). Please report what works on yours.
 
 ## Why another iT500 integration
 
@@ -48,9 +49,10 @@ same data as the app, so the data is not the problem; what was missing:
 On systems with a second heating zone (an iT300TX receiver; the thermostat
 reports system type `CH1+CH2`), the integration adds `climate.*_zone_2` and zone 2
 room temperature, setpoint, boost, heating and frost protection entities. On
-single-zone systems nothing is created. **Untested on real hardware**: the zone 2
-attributes (`B84`-`B94`) mirror zone 1 and the code is covered by simulated tests
-only. Reports from two-zone owners are welcome.
+single-zone systems nothing is created. Confirmed by owners of two-zone systems
+(iT500 + iT300): both zones are discovered, and room temperature and setpoint
+update for each ([#1](https://github.com/ZaBug/salus-it500/issues/1),
+[#2](https://github.com/ZaBug/salus-it500/issues/2)).
 
 ## Boost
 
@@ -115,7 +117,7 @@ login fails, try the password without the special characters.
 
 ## Known limitations
 
-* Zone 2 is untested on real hardware (see above). Hot water is not exposed.
+* Hot water is not exposed.
 * Advance, skip and delay are not implemented: the thermostat has no such
   commands, so they would be Home Assistant timers; an automation does the same.
 * The API host is the EMEA endpoint used by the app; other regions are untested.
