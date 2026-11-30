@@ -28,6 +28,10 @@ ATTR_HOURS = "hours"
 SERVICE_BOOST = "boost"
 SERVICE_CANCEL_BOOST = "cancel_boost"
 
+# Home Assistant 2026.11 renamed the temperature API to native_*. Older versions
+# (hacs.json allows 2025.8) still read the old names.
+NATIVE_TEMPERATURE_API = hasattr(ClimateEntity, "native_current_temperature")
+
 HVAC_TO_MODE = {HVACMode.OFF: Mode.OFF, HVACMode.HEAT: Mode.MANUAL, HVACMode.AUTO: Mode.AUTO}
 
 
@@ -63,7 +67,10 @@ class SalusClimate(SalusEntity, ClimateEntity):
     manual setpoint) shows as AUTO with the temp_hold preset.
     """
 
-    _attr_native_temperature_unit = UnitOfTemperature.CELSIUS
+    if NATIVE_TEMPERATURE_API:
+        _attr_native_temperature_unit = UnitOfTemperature.CELSIUS
+    else:
+        _attr_temperature_unit = UnitOfTemperature.CELSIUS
     _attr_hvac_modes = [HVACMode.OFF, HVACMode.HEAT, HVACMode.AUTO]
     _attr_preset_modes = [PRESET_NONE, PRESET_TEMP_HOLD]
     _attr_min_temp = MIN_TEMP
@@ -102,6 +109,16 @@ class SalusClimate(SalusEntity, ClimateEntity):
     @property
     def native_target_temperature(self) -> float | None:
         return self._zone.setpoint
+
+    if not NATIVE_TEMPERATURE_API:
+
+        @property
+        def current_temperature(self) -> float | None:
+            return self.native_current_temperature
+
+        @property
+        def target_temperature(self) -> float | None:
+            return self.native_target_temperature
 
     @property
     def hvac_mode(self) -> HVACMode:
