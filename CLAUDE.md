@@ -33,7 +33,7 @@ responses with the device id, user id and description replaced.
 | `__init__.py` | Entry setup and unload |
 | `config_flow.py` | Account login, device pick, reauth, options (poll / wake interval) |
 | `entity.py` | Base entity and device info |
-| `climate.py`, `sensor.py`, `binary_sensor.py`, `button.py` | Thin entity wrappers |
+| `climate.py`, `sensor.py`, `binary_sensor.py`, `button.py`, `number.py` | Thin entity wrappers |
 | `diagnostics.py` | Raw attributes and state, credentials redacted |
 
 ## Thermostat Rules (learned on real hardware, do not break)
@@ -52,6 +52,10 @@ responses with the device id, user id and description replaced.
   entities exist only when `S06 == 1` (CH1+CH2). On single-zone units the `B`
   attributes hold placeholders (room 60.0 C, setpoint 0): never show them.
   Zone 1 unique ids keep the plain keys of v0.1; zone 2 uses `zone2_` keys.
+- **60.0 °C room temperature = no reading.** Single-zone placeholder, and zone 2
+  while the iT300 link is lost (#6). Decode it as `None`, never show it.
+- **Temperature offset:** `S17` (zone 1) / `S18` (zone 2), 0-12 = -3..+3 °C in
+  0.5 °C steps, 6 = no offset. Write path not yet verified on the live unit.
 - **Boost:** write the setpoint (optional) then `A91` = 1-3 hours; `A91=0`
   cancels. Not yet verified on the live unit: test only with the owner's consent,
   it starts the boiler.

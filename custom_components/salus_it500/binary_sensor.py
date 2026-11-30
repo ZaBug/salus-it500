@@ -53,6 +53,17 @@ ZONE_BINARY_SENSORS: tuple[SalusZoneBinaryDescription, ...] = (
     ),
 )
 
+# Zone 2 only: zone 1 is measured by the thermostat itself.
+ZONE2_BINARY_SENSORS: tuple[SalusZoneBinaryDescription, ...] = (
+    SalusZoneBinaryDescription(
+        key="room_sensor",
+        translation_key="room_sensor",
+        device_class=BinarySensorDeviceClass.PROBLEM,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda z: z.room_temperature is None,
+    ),
+)
+
 SYSTEM_BINARY_SENSORS: tuple[SalusSystemBinaryDescription, ...] = (
     SalusSystemBinaryDescription(
         key="battery",
@@ -82,6 +93,10 @@ async def async_setup_entry(
         for zone in coordinator.data.zones
         for description in ZONE_BINARY_SENSORS
     ]
+    if Zone.TWO in coordinator.data.zones:
+        entities += [
+            SalusZoneBinarySensor(coordinator, Zone.TWO, d) for d in ZONE2_BINARY_SENSORS
+        ]
     entities += [SalusSystemBinarySensor(coordinator, d) for d in SYSTEM_BINARY_SENSORS]
     async_add_entities(entities)
 
