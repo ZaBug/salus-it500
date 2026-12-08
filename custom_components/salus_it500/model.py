@@ -25,6 +25,12 @@ ATTR_FIRMWARE = "S13"
 ATTR_ONLINE = "online"
 ATTR_RSSI = "rfrssi"
 ATTR_DESCRIPTION = "desc"
+# Temperature offset of each zone, 0.5 °C steps: 0 = -3 °C, 6 = 0, 12 = +3 °C.
+ATTR_OFFSET = {"A": "S17", "B": "S18"}
+OFFSET_ZERO = 6
+OFFSET_STEP = 0.5
+MIN_OFFSET = -3.0
+MAX_OFFSET = 3.0
 # Write-only in practice: "Turn On Refresh Mode for X Seconds (Recommend X=60)".
 # The gateway wakes the thermostat, which reports every attribute within seconds.
 ATTR_REFRESH = "F"
@@ -34,6 +40,10 @@ REPORT_SUFFIXES = (ROOM_TEMP, SETPOINT, RELAY, OFF, TEMP_HOLD)
 
 # A broken cloud session once reported 32/32 (salusfy issues #9 and #31): never trust it.
 BOGUS_TEMP = 32.0
+
+# Room temperature reported when the thermostat has no reading of a zone: the
+# placeholder on single-zone units, and zone 2 while the iT300 link is lost (#6).
+NO_READING_TEMP = 60.0
 
 # Boost length accepted by the thermostat (the manual documents 1, 2 or 3 hours).
 MIN_BOOST_HOURS = 1
@@ -54,6 +64,11 @@ class Zone(IntEnum):
     def attr(self, suffix: str) -> str:
         """Attribute name of a zone attribute, e.g. Zone.TWO.attr(SETPOINT) == "B85"."""
         return f"{self.prefix}{suffix}"
+
+    @property
+    def offset_attr(self) -> str:
+        """Attribute of the zone's temperature offset."""
+        return ATTR_OFFSET[self.prefix]
 
 
 class SystemType(IntEnum):
@@ -83,6 +98,7 @@ class ZoneState:
     mode: Mode
     frost_active: bool
     boost_hours: int
+    temperature_offset: float | None
     last_report_ms: int
 
     @property
@@ -135,6 +151,18 @@ def _centi(attrs: dict[str, Attribute], name: str) -> float | None:
     return int(raw) / 100
 
 
+def _offset(attrs: dict[str, Attribute], name: str) -> float | None:
+    raw = _int(attrs, name)
+    if raw is None or not 0 <= raw <= 2 * OFFSET_ZERO:
+        return None
+    return (raw - OFFSET_ZERO) * OFFSET_STEP
+
+
+def _room(attrs: dict[str, Attribute], zone: Zone) -> float | None:
+    temperature = _centi(attrs, zone.attr(ROOM_TEMP))
+    return None if temperature == NO_READING_TEMP else temperature
+
+
 def _flag(attrs: dict[str, Attribute], name: str) -> bool | None:
     raw = _value(attrs, name)
     return None if raw is None else raw == "1"
@@ -162,12 +190,13 @@ def decode_mode(attrs: dict[str, Attribute], zone: Zone = Zone.ONE) -> Mode:
 def decode_zone(attrs: dict[str, Attribute], zone: Zone) -> ZoneState:
     """Decode one zone."""
     return ZoneState(
-        room_temperature=_centi(attrs, zone.attr(ROOM_TEMP)),
+        room_temperature=_room(attrs, zone),
         setpoint=_centi(attrs, zone.attr(SETPOINT)),
         heating=bool(_flag(attrs, zone.attr(RELAY))),
         mode=decode_mode(attrs, zone),
         frost_active=bool(_flag(attrs, zone.attr(FROST_ACTIVE))),
         boost_hours=_int(attrs, zone.attr(BOOST_HOURS)) or 0,
+        temperature_offset=_offset(attrs, zone.offset_attr),
         last_report_ms=max(
             (attrs[zone.attr(s)].updated_ms for s in REPORT_SUFFIXES if zone.attr(s) in attrs),
             default=0,
@@ -224,3 +253,10 @@ def boost_writes(zone: Zone, hours: int, temperature: float | None) -> list[tupl
         writes.append((zone.attr(SETPOINT), setpoint_value(temperature)))
     writes.append((zone.attr(BOOST_HOURS), str(hours)))
     return writes
+
+
+def offset_value(offset: float) -> str:
+    """Temperature offset in the API unit (steps of 0.5 °C, 6 = no offset)."""
+    if not MIN_OFFSET <= offset <= MAX_OFFSET:
+        raise ValueError(f"Offset must be {MIN_OFFSET:g} to {MAX_OFFSET:g} °C")
+    return str(round(offset / OFFSET_STEP) + OFFSET_ZERO)

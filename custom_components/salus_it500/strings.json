@@ -124,11 +124,22 @@
       },
       "zone2_frost_protection": {
         "name": "Zone 2 frost protection"
+      },
+      "zone2_room_sensor": {
+        "name": "Zone 2 room sensor"
       }
     },
     "button": {
       "refresh": {
         "name": "Refresh"
+      }
+    },
+    "number": {
+      "temperature_offset": {
+        "name": "Temperature offset"
+      },
+      "zone2_temperature_offset": {
+        "name": "Zone 2 temperature offset"
       }
     }
   },

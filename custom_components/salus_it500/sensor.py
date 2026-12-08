@@ -125,7 +125,12 @@ class SalusZoneSensor(SalusEntity, SensorEntity):
 
     @property
     def available(self) -> bool:
-        return super().available and self.zone in self.coordinator.data.zones
+        # No value (e.g. zone 2 receiver out of range) shows as unavailable, not unknown.
+        return (
+            super().available
+            and self.zone in self.coordinator.data.zones
+            and self.native_value is not None
+        )
 
     @property
     def native_value(self) -> StateType:
