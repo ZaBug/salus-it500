@@ -221,6 +221,15 @@ async def test_two_zone_system(hass: HomeAssistant, fake_cloud) -> None:
     assert fake_cloud.last.writes == [("F", "60"), ("B85", "1900")]
     assert hass.states.get("climate.home").attributes["temperature"] == 12.1
     assert hass.states.get("binary_sensor.home_zone_2_room_sensor").state == "off"
+    assert hass.states.get("number.home_zone_2_temperature_offset").state == "0.0"
+    await hass.services.async_call(
+        "number",
+        "set_value",
+        {"entity_id": "number.home_zone_2_temperature_offset", "value": 1.0},
+        blocking=True,
+    )
+    assert fake_cloud.last.writes[-2:] == [("F", "60"), ("S18", "8")]
+    assert hass.states.get("number.home_zone_2_temperature_offset").state == "1.0"
 
 
 async def test_zone2_receiver_out_of_range(hass: HomeAssistant, fake_cloud) -> None:
@@ -253,9 +262,13 @@ async def test_diagnostics_redacts_credentials(hass: HomeAssistant) -> None:
 
     entry = await _setup(hass)
     data = await async_get_config_entry_diagnostics(hass, entry)
+    assert data["entry"]["username"] == "**REDACTED**"
     assert data["entry"]["password"] == "**REDACTED**"
+    assert data["entry"]["device_id"] == "**REDACTED**"
     assert data["state"]["zones"]["zone1"]["room_temperature"] == 17.5
     assert "A84" in data["attributes"]
+    assert "Phone1" not in data["attributes"]
+    assert "Rule" not in data["attributes"]
 
 
 async def test_unload(hass: HomeAssistant) -> None:
