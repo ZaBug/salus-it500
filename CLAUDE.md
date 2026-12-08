@@ -53,7 +53,9 @@ responses with the device id, user id and description replaced.
   attributes hold placeholders (room 60.0 C, setpoint 0): never show them.
   Zone 1 unique ids keep the plain keys of v0.1; zone 2 uses `zone2_` keys.
 - **60.0 °C room temperature = no reading.** Single-zone placeholder, and zone 2
-  while the iT300 link is lost (#6). Decode it as `None`, never show it.
+  while the iT300 link is lost (#6). Confirmed from diagnostics during an outage:
+  the thermostat actively reports `B84=6000` with a fresh timestamp, unaffected
+  by the `S18` offset. Decode it as `None`, never show it.
 - **Temperature offset:** `S17` (zone 1) / `S18` (zone 2), 0-12 = -3..+3 °C in
   0.5 °C steps, 6 = no offset. The reported room temperature already includes
   the offset. Writing it works (both confirmed by an owner on zone 2, #7).

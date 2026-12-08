@@ -100,9 +100,13 @@ as "CH1 Boost Remaining hours".
 
 ## Installation
 
-1. HACS → search **Salus iT500** → **Download**, then restart Home Assistant.
-   Or open it directly:
-   [![Open in HACS](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=ZaBug&repository=salus-it500&category=integration)
+1. Install the integration and restart Home Assistant:
+   * **Home Assistant 2026.11+ (Marketplace):** Settings → **Marketplace** →
+     search **Salus iT500** → **Install**, then restart when prompted.
+   * **Older Home Assistant (HACS):** HACS → search **Salus iT500** →
+     **Download**, then restart Home Assistant.
+     Or open it directly:
+     [![Open in HACS](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=ZaBug&repository=salus-it500&category=integration)
 2. Settings → Devices & services → **Add integration** → **Salus iT500**.
 3. Enter the email and password of the Salus iT500 app. If the account has more
    than one thermostat, pick one (add the integration again for the others).
