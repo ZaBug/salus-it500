@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime, time, timedelta
 from enum import IntEnum, StrEnum
+from itertools import batched
 
 from .api import Attribute
 
@@ -54,6 +56,15 @@ NO_READING_TEMP = 60.0
 # Boost length accepted by the thermostat (the manual documents 1, 2 or 3 hours).
 MIN_BOOST_HOURS = 1
 MAX_BOOST_HOURS = 3
+
+# Weekly programs: the channel letter plus 00 (Monday) to 06 (Sunday).
+# Every character is a number, offset by the code of "0": "7N" is 07:30.
+WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+HW_PREFIX = "C"
+HEATING_PROGRAM_LENGTH = 24  # 6 changes of hour, minute, degrees, tenths
+HW_PROGRAM_LENGTH = 12  # 3 on/off pairs of hour, minute
+MIN_PROGRAM_DEGREES = 5
+MAX_PROGRAM_DEGREES = 35
 
 
 class Zone(IntEnum):
@@ -113,12 +124,26 @@ HW_MODE_VALUES = {
 
 
 @dataclass(frozen=True, slots=True)
+class ScheduleChange:
+    """One weekly change; the value is a setpoint in °C, or on/off for the hot water."""
+
+    weekday: int  # 0 = Monday
+    hour: int
+    minute: int
+    value: float | bool
+
+
+type Schedule = tuple[ScheduleChange, ...]  # Monday to Sunday, in time order
+
+
+@dataclass(frozen=True, slots=True)
 class HotWaterState:
     """Decoded state of the hot water channel."""
 
     mode: HotWaterMode | None
     running: bool | None
     boost_hours: int | None
+    schedule: Schedule | None
     last_report_ms: int
 
 
@@ -133,6 +158,7 @@ class ZoneState:
     frost_active: bool
     boost_hours: int
     temperature_offset: float | None
+    schedule: Schedule | None
     last_report_ms: int
 
     @property
@@ -225,6 +251,69 @@ def decode_mode(attrs: dict[str, Attribute], zone: Zone = Zone.ONE) -> Mode:
     return Mode.AUTO
 
 
+def _program(
+    attrs: dict[str, Attribute], prefix: str, weekday: int, length: int
+) -> list[int] | None:
+    raw = _value(attrs, f"{prefix}{weekday:02d}")
+    if raw is None or len(raw) != length:
+        return None
+    return [ord(char) - ord("0") for char in raw]
+
+
+def _valid_time(hour: int, minute: int) -> bool:
+    return 0 <= hour < 24 and 0 <= minute < 60
+
+
+def _in_time_order(changes: list[ScheduleChange]) -> Schedule:
+    return tuple(sorted(changes, key=lambda c: (c.weekday, c.hour, c.minute)))
+
+
+def decode_heating_schedule(attrs: dict[str, Attribute], zone: Zone) -> Schedule | None:
+    """Weekly setpoint changes of a zone.
+
+    None if any part cannot be decoded: a partial week would give a wrong next change.
+    """
+    changes = []
+    for weekday in range(len(WEEKDAYS)):
+        program = _program(attrs, zone.prefix, weekday, HEATING_PROGRAM_LENGTH)
+        if program is None:
+            return None
+        for hour, minute, degrees, tenths in batched(program, 4):
+            valid_setpoint = (
+                MIN_PROGRAM_DEGREES <= degrees <= MAX_PROGRAM_DEGREES and 0 <= tenths <= 9
+            )
+            if not _valid_time(hour, minute) or not valid_setpoint:
+                return None
+            changes.append(ScheduleChange(weekday, hour, minute, degrees + tenths / 10))
+    return _in_time_order(changes)
+
+
+def decode_hot_water_schedule(attrs: dict[str, Attribute]) -> Schedule | None:
+    """Weekly on/off changes of the hot water, or None if any part cannot be decoded."""
+    changes = []
+    for weekday in range(len(WEEKDAYS)):
+        program = _program(attrs, HW_PREFIX, weekday, HW_PROGRAM_LENGTH)
+        if program is None:
+            return None
+        for index, (hour, minute) in enumerate(batched(program, 2)):
+            if not _valid_time(hour, minute):
+                return None
+            changes.append(ScheduleChange(weekday, hour, minute, index % 2 == 0))
+    return _in_time_order(changes)
+
+
+def next_change(schedule: Schedule, now: datetime) -> tuple[datetime, ScheduleChange] | None:
+    """First change after now, which must be in the thermostat's local time."""
+    upcoming = []
+    for change in schedule:
+        date = now.date() + timedelta(days=(change.weekday - now.weekday()) % 7)
+        when = datetime.combine(date, time(change.hour, change.minute), now.tzinfo)
+        if when <= now:
+            when += timedelta(days=7)
+        upcoming.append((when, change))
+    return min(upcoming, key=lambda item: item[0], default=None)
+
+
 def decode_zone(attrs: dict[str, Attribute], zone: Zone) -> ZoneState:
     """Decode one zone."""
     return ZoneState(
@@ -235,6 +324,7 @@ def decode_zone(attrs: dict[str, Attribute], zone: Zone) -> ZoneState:
         frost_active=bool(_flag(attrs, zone.attr(FROST_ACTIVE))),
         boost_hours=_int(attrs, zone.attr(BOOST_HOURS)) or 0,
         temperature_offset=_offset(attrs, zone.offset_attr),
+        schedule=decode_heating_schedule(attrs, zone),
         last_report_ms=max(
             (attrs[zone.attr(s)].updated_ms for s in REPORT_SUFFIXES if zone.attr(s) in attrs),
             default=0,
@@ -249,6 +339,7 @@ def decode_hot_water(attrs: dict[str, Attribute]) -> HotWaterState:
         mode=next((mode for mode, value in HW_MODE_VALUES.items() if value == raw_mode), None),
         running=_flag(attrs, HW_RELAY),
         boost_hours=_int(attrs, HW_BOOST_HOURS),
+        schedule=decode_hot_water_schedule(attrs),
         last_report_ms=max(
             (attrs[name].updated_ms for name in HW_REPORT_ATTRS if name in attrs), default=0
         ),

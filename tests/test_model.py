@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import datetime
+
 import pytest
 
 from conftest import api, fixture_text, model
@@ -152,3 +154,67 @@ def test_hot_water_report_counts_as_fresh():
     # Boost hours are what a command writes, so they do not prove a report.
     attrs["C43"] = Attribute("1", 9000)
     assert model.decode(attrs).last_report_ms == 5000
+
+
+HEATING_DAY = "6NE580>0;0E0=0>0@0E0E0>0"  # 06:30 21.5, 08:00 14.0, ... 21:00 14.0
+
+
+def _week(prefix: str, day: str) -> dict[str, str]:
+    return {f"{prefix}{weekday:02d}": day for weekday in range(7)}
+
+
+def test_heating_schedule_minutes_tenths_and_zone2():
+    values = {**_week("A", HEATING_DAY), **_week("B", HEATING_DAY)}
+    state = model.decode(_attrs(S06="1", **values))
+    assert state.zone1.schedule[0] == model.ScheduleChange(0, 6, 30, 21.5)
+    assert state.zones[model.Zone.TWO].schedule == state.zone1.schedule
+
+
+def test_recorded_schedules():
+    state = model.decode(api.parse_attributes(fixture_text("hot_water_attributes.xml")))
+    # The week matches the app: Thursday and Saturday, on a 5/2 schedule.
+    heating = [c for c in state.zone1.schedule if c.weekday == 5]
+    assert heating[:2] == [
+        model.ScheduleChange(5, 7, 30, 19.0),
+        model.ScheduleChange(5, 9, 0, 14.0),
+    ]
+    hot_water = [(c.hour, c.minute, c.value) for c in state.hot_water.schedule if c.weekday == 3]
+    assert hot_water == [
+        (6, 20, True), (7, 40, False), (11, 30, True), (12, 0, False), (18, 0, True), (20, 30, False),
+    ]
+
+
+def test_schedule_is_in_time_order():
+    # The 08:00 slot is stored before the 06:30 one.
+    day = HEATING_DAY[4:8] + HEATING_DAY[:4] + HEATING_DAY[8:]
+    in_order = model.decode(_attrs(**_week("A", HEATING_DAY))).zone1.schedule
+    assert model.decode(_attrs(**_week("A", day))).zone1.schedule == in_order
+
+
+@pytest.mark.parametrize("bad", ["", HEATING_DAY[:-4], "H" + HEATING_DAY[1:], "60000" + HEATING_DAY[5:]])
+def test_undecodable_day_drops_the_schedule(bad):
+    values = _week("A", HEATING_DAY)
+    values["A03"] = bad
+    assert model.decode(_attrs(**values)).zone1.schedule is None
+
+
+@pytest.mark.parametrize(
+    ("now", "expected", "temperature"),
+    [
+        (datetime(2026, 12, 31, 14, 2), datetime(2026, 12, 31, 16, 0), 21.0),
+        (datetime(2026, 12, 31, 16, 0), datetime(2026, 12, 31, 21, 0), 14.0),  # already applied
+        (datetime(2026, 12, 31, 23, 0), datetime(2027, 1, 1, 6, 30), 21.5),
+        (datetime(2027, 1, 3, 23, 0), datetime(2027, 1, 4, 6, 30), 21.5),  # Sunday to Monday
+    ],
+)
+def test_next_change(now, expected, temperature):
+    schedule = model.decode(_attrs(**_week("A", HEATING_DAY))).zone1.schedule
+    when, change = model.next_change(schedule, now)
+    assert when == expected
+    assert change.value == temperature
+
+
+def test_next_change_a_week_away():
+    schedule = (model.ScheduleChange(3, 6, 0, 20.0),)
+    when, _change = model.next_change(schedule, datetime(2026, 12, 31, 7, 0))
+    assert when == datetime(2027, 1, 7, 6, 0)
