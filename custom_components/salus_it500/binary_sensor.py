@@ -80,6 +80,13 @@ SYSTEM_BINARY_SENSORS: tuple[SalusSystemBinaryDescription, ...] = (
     ),
 )
 
+HOT_WATER_BINARY_SENSOR = SalusSystemBinaryDescription(
+    key="hot_water",
+    translation_key="hot_water",
+    device_class=BinarySensorDeviceClass.HEAT,
+    value_fn=lambda s: s.hot_water.running if s.hot_water else None,
+)
+
 
 async def async_setup_entry(
     hass: HomeAssistant,
@@ -98,6 +105,8 @@ async def async_setup_entry(
             SalusZoneBinarySensor(coordinator, Zone.TWO, d) for d in ZONE2_BINARY_SENSORS
         ]
     entities += [SalusSystemBinarySensor(coordinator, d) for d in SYSTEM_BINARY_SENSORS]
+    if coordinator.data.hot_water is not None:
+        entities.append(SalusSystemBinarySensor(coordinator, HOT_WATER_BINARY_SENSOR))
     async_add_entities(entities)
 
 

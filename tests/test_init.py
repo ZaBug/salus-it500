@@ -36,6 +36,7 @@ class FakeCloud:
     login_error: Exception | None = None
     apply_writes = True
     two_zones = False
+    hot_water = False
 
     def __init__(self, session, username, password) -> None:
         self.attributes = parse_attributes(fixture_text("attributes.xml"))
@@ -43,6 +44,8 @@ class FakeCloud:
             stamp = self.attributes["A84"].updated_ms
             for name, value in {"S06": "1", "B84": "1850", "B85": "2000", "B89": "0", "B92": "1"}.items():
                 self.attributes[name] = Attribute(value, stamp)
+        if FakeCloud.hot_water:
+            self.attributes = parse_attributes(fixture_text("hot_water_attributes.xml"))
         self.writes: list[tuple[str, str]] = []
         FakeCloud.last = self
 
@@ -81,6 +84,7 @@ def fake_cloud():
     FakeCloud.login_error = None
     FakeCloud.apply_writes = True
     FakeCloud.two_zones = False
+    FakeCloud.hot_water = False
     with (
         patch("custom_components.salus_it500.SalusClient", FakeCloud),
         patch("custom_components.salus_it500.config_flow.SalusClient", FakeCloud),
@@ -255,6 +259,85 @@ async def test_temperature_offset(hass: HomeAssistant, fake_cloud) -> None:
     assert fake_cloud.last.writes == [("F", "60"), ("S17", "3")]
     assert hass.states.get("number.home_temperature_offset").state == "-1.5"
     assert hass.states.get("number.home_zone_2_temperature_offset") is None
+
+
+async def test_heating_only_has_no_hot_water_entities(hass: HomeAssistant) -> None:
+    await _setup(hass)
+    assert hass.states.get("select.home_hot_water_mode") is None
+    assert hass.states.get("number.home_hot_water_boost") is None
+    assert hass.states.get("binary_sensor.home_hot_water") is None
+
+
+async def test_hot_water(hass: HomeAssistant, fake_cloud) -> None:
+    fake_cloud.hot_water = True
+    await _setup(hass)
+    writes = fake_cloud.last.writes
+    assert hass.states.get("select.home_hot_water_mode").state == "auto"
+    # Recorded just as a boost started: the hours arrived before the status changed.
+    assert hass.states.get("number.home_hot_water_boost").state == "1"
+    assert hass.states.get("binary_sensor.home_hot_water").state == "off"
+
+    await hass.services.async_call(
+        "select",
+        "select_option",
+        {"entity_id": "select.home_hot_water_mode", "option": "once"},
+        blocking=True,
+    )
+    assert writes == [("F", "60"), ("C42", "1")]
+    assert hass.states.get("select.home_hot_water_mode").state == "once"
+
+    # Starting a boost is written even when the hours are unchanged.
+    for hours in (2, 2, 0):
+        writes.clear()
+        await hass.services.async_call(
+            "number",
+            "set_value",
+            {"entity_id": "number.home_hot_water_boost", "value": hours},
+            blocking=True,
+        )
+        assert writes == [("F", "60"), ("C43", str(hours))]
+        assert hass.states.get("number.home_hot_water_boost").state == str(hours)
+
+
+async def test_heating_next_change(hass: HomeAssistant, freezer) -> None:
+    await hass.config.async_set_time_zone("Europe/London")
+    freezer.move_to("2026-07-02 13:02:00+00:00")  # Thursday, 14:02 local
+    await _setup(hass)
+    # The recording is off: the schedule is shown in every mode.
+    assert hass.states.get("climate.home").state == HVACMode.OFF
+    state = hass.states.get("sensor.home_heating_next_change")
+    assert state.state == "2026-07-02T15:00:00+00:00"
+    assert state.attributes["next_temp"] == 21.0
+    schedule = state.attributes["schedule"]
+    assert list(schedule) == [
+        "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
+    ]
+    assert all(len(changes) == 6 for changes in schedule.values())
+    assert schedule["monday"][0] == {"time": "06:00", "temp": 21.0}
+    assert hass.states.get("sensor.home_hot_water_next_change") is None
+
+
+async def test_hot_water_next_change(hass: HomeAssistant, fake_cloud, freezer) -> None:
+    await hass.config.async_set_time_zone("Europe/London")
+    freezer.move_to("2026-12-31 14:02:00+00:00")
+    fake_cloud.hot_water = True
+    entry = await _setup(hass)
+    state = hass.states.get("sensor.home_hot_water_next_change")
+    assert state.state == "2026-12-31T18:00:00+00:00"
+    assert state.attributes["next_state"] == "on"
+    assert state.attributes["schedule"]["monday"][1] == {"time": "07:40", "state": "off"}
+    heating = hass.states.get("sensor.home_heating_next_change")
+    assert heating.state == "2026-12-31T16:00:00+00:00"
+    assert heating.attributes["next_temp"] == 19.0
+
+    # A day that cannot be decoded hides the whole week.
+    fake_cloud.last.attributes["C03"] = Attribute("", 1)
+    await entry.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+    state = hass.states.get("sensor.home_hot_water_next_change")
+    assert state.state == "unknown"
+    assert state.attributes["next_state"] is None
+    assert state.attributes["schedule"] is None
 
 
 async def test_diagnostics_redacts_credentials(hass: HomeAssistant) -> None:

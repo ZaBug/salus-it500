@@ -101,6 +101,15 @@
       },
       "zone2_boost_hours": {
         "name": "Zone 2 boost remaining"
+      },
+      "heating_next_change": {
+        "name": "Heating next change"
+      },
+      "zone2_heating_next_change": {
+        "name": "Zone 2 heating next change"
+      },
+      "hot_water_next_change": {
+        "name": "Hot water next change"
       }
     },
     "binary_sensor": {
@@ -127,6 +136,9 @@
       },
       "zone2_room_sensor": {
         "name": "Zone 2 room sensor"
+      },
+      "hot_water": {
+        "name": "Hot water"
       }
     },
     "button": {
@@ -140,6 +152,20 @@
       },
       "zone2_temperature_offset": {
         "name": "Zone 2 temperature offset"
+      },
+      "hot_water_boost": {
+        "name": "Hot water boost"
+      }
+    },
+    "select": {
+      "hot_water_mode": {
+        "name": "Hot water mode",
+        "state": {
+          "auto": "Auto",
+          "once": "Once",
+          "on": "On",
+          "off": "Off"
+        }
       }
     }
   },

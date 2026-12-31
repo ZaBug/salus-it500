@@ -7,9 +7,11 @@ Home Assistant integration for the **Salus iT500** internet thermostat, through
 the same cloud API the Salus iT500 mobile app uses. Setup from the UI, commands
 confirmed by the thermostat, and diagnostics that show how fresh the data is.
 
-> **Status: alpha.** Tested on one iT500 (single heating zone, thermostat
-> firmware `11.7`, gateway `1.5.2.0`); owners have confirmed two-zone systems
-> (iT500 + iT300). Please report what works on yours.
+> **Status: alpha.** Tested on:
+> - Single heating zone. Thermostat firmware `11.7`, gateway `1.5.2.0`.
+> - Single heating zone with hot water iT500. Thermostat firmware `11.7`, gateway `1.0.3.2`.
+> - Owners have confirmed two-zone systems (iT500 + iT300).\
+> Please report what works on yours.
 
 ## Why another iT500 integration
 
@@ -43,6 +45,11 @@ same data as the app, so the data is not the problem; what was missing:
 | `binary_sensor.*_gateway_online` | Gateway connected to the Salus cloud |
 | `binary_sensor.*_frost_protection` | Frost protection active |
 | `number.*_temperature_offset` | Room temperature calibration, -3 to +3 °C in 0.5 °C steps (config) |
+| `select.*_hot_water_mode` | Hot water mode: **Auto** (schedule), **Once**, **On**, **Off** (hot water systems only) |
+| `number.*_hot_water_boost` | Hours of hot water boost left; set 1-3 to start, 0 to cancel (hot water systems only) |
+| `binary_sensor.*_hot_water` | Hot water on (hot water systems only) |
+| `sensor.*_heating_next_change` | Time of the next scheduled setpoint, with the setpoint and the whole week as attributes |
+| `sensor.*_hot_water_next_change` | Time the schedule next turns the hot water on or off (hot water systems only) |
 | `button.*_refresh` | Wake the thermostat so it reports now |
 
 ### Zone 2
@@ -62,6 +69,55 @@ unavailable, the zone 2 climate entity has no current temperature, and
 `binary_sensor.*_zone_2_room_sensor` (problem, diagnostic) turns on, which
 automations can use as a trigger for a fallback
 ([#6](https://github.com/ZaBug/salus-it500/issues/6)).
+
+### Hot water
+
+When the thermostat reports system type `CH1 + hot water`, the integration adds
+the hot water mode, boost and on/off status. Other systems do not get these
+entities, even though their thermostats report the same attributes.
+
+### Schedules
+
+The next change sensors read the weekly schedule stored on the thermostat. The
+state is the time of the next change. The attributes hold what it changes to
+(`next_temp` for heating, `next_state` for hot water) and `schedule`, the full week:
+
+```yaml
+next_temp: 19.0
+schedule:
+  monday:
+    - time: "06:00"
+      temp: 19.0
+    - time: "08:00"
+      temp: 14.0
+  tuesday:
+    # and so on, always Monday to Sunday
+```
+
+Hot water entries have `state: "on"` or `"off"` instead of a temperature.
+Temperatures are always in °C, whatever unit Home Assistant uses.
+
+Templates can look up a day by name:
+
+```jinja
+{{ state_attr('sensor.home_heating_next_change', 'schedule')[now().strftime('%A') | lower] }}
+```
+
+A Markdown card can show the week starting from today:
+
+```jinja
+{% set week = state_attr('sensor.home_heating_next_change', 'schedule') %}
+{% set days = week | list %}
+{% set today = now().weekday() %}
+{% for day in days[today:] + days[:today] %}
+**{{ day | title }}:** {% for c in week[day] %}{{ c.time }} {{ c.temp }}° {% endfor %}
+
+{% endfor %}
+```
+
+The sensors show the schedule in every mode, so in **Off**, **Heat** or holiday
+mode the change is listed but does not take effect. `schedule` is not recorded in history.
+Times use Home Assistant's time zone, which should match the thermostat's.
 
 ## Temperature offset
 
@@ -138,6 +194,9 @@ login fails, try the password without the special characters.
 | `A88` / `A89` / `A92` | Temporary hold / off / manual flags |
 | `A90`, `A91` | Frost protection active, boost hours left (write 1-3 to start, 0 to cancel) |
 | `B84`-`B94` | Zone 2, same layout as zone 1 |
+| `C42` | Hot water mode: 0 = auto, 1 = once, 2 = on, 3 = off |
+| `C43` / `C45` | Hot water boost hours left (write 1-3 to start, 0 to cancel) / on/off status |
+| `A00`-`A06`, `B00`-`B06`, `C00`-`C06` | Weekly schedule of zone 1, zone 2 and hot water, Monday to Sunday |
 | `S17` / `S18` | Temperature offset zone 1 / zone 2 (0.5 °C steps, 6 = 0) |
 | `S06` | System type: 0 = CH1, 1 = CH1+CH2, 2 = CH1 + hot water |
 | `S03` | Battery: `0` = OK |
@@ -146,7 +205,7 @@ login fails, try the password without the special characters.
 
 ## Known limitations
 
-* Hot water is not exposed.
+* The schedules are read-only: change them in the Salus app or on the thermostat.
 * Advance, skip and delay are not implemented: the thermostat has no such
   commands, so they would be Home Assistant timers; an automation does the same.
 * The API host is the EMEA endpoint used by the app; other regions are untested.
