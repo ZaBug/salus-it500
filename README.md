@@ -7,9 +7,11 @@ Home Assistant integration for the **Salus iT500** internet thermostat, through
 the same cloud API the Salus iT500 mobile app uses. Setup from the UI, commands
 confirmed by the thermostat, and diagnostics that show how fresh the data is.
 
-> **Status: alpha.** Tested on one iT500 (single heating zone, thermostat
-> firmware `11.7`, gateway `1.5.2.0`); owners have confirmed two-zone systems
-> (iT500 + iT300). Please report what works on yours.
+> **Status: alpha.** Tested on:
+> - Single heating zone. Thermostat firmware `11.7`, gateway `1.5.2.0`.
+> - Single heating zone with hot water iT500. Thermostat firmware `11.7`, gateway `1.0.3.2`.
+> - Owners have confirmed two-zone systems (iT500 + iT300).\
+> Please report what works on yours.
 
 ## Why another iT500 integration
 
@@ -43,6 +45,9 @@ same data as the app, so the data is not the problem; what was missing:
 | `binary_sensor.*_gateway_online` | Gateway connected to the Salus cloud |
 | `binary_sensor.*_frost_protection` | Frost protection active |
 | `number.*_temperature_offset` | Room temperature calibration, -3 to +3 °C in 0.5 °C steps (config) |
+| `select.*_hot_water_mode` | Hot water mode: **Auto** (schedule), **Once**, **On**, **Off** (hot water systems only) |
+| `number.*_hot_water_boost` | Hours of hot water boost left; set 1-3 to start, 0 to cancel (hot water systems only) |
+| `binary_sensor.*_hot_water` | Hot water on (hot water systems only) |
 | `button.*_refresh` | Wake the thermostat so it reports now |
 
 ### Zone 2
@@ -62,6 +67,12 @@ unavailable, the zone 2 climate entity has no current temperature, and
 `binary_sensor.*_zone_2_room_sensor` (problem, diagnostic) turns on, which
 automations can use as a trigger for a fallback
 ([#6](https://github.com/ZaBug/salus-it500/issues/6)).
+
+### Hot water
+
+When the thermostat reports system type `CH1 + hot water`, the integration adds
+the hot water mode, boost and on/off status. Other systems do not get these
+entities, even though their thermostats report the same attributes.
 
 ## Temperature offset
 
@@ -138,6 +149,8 @@ login fails, try the password without the special characters.
 | `A88` / `A89` / `A92` | Temporary hold / off / manual flags |
 | `A90`, `A91` | Frost protection active, boost hours left (write 1-3 to start, 0 to cancel) |
 | `B84`-`B94` | Zone 2, same layout as zone 1 |
+| `C42` | Hot water mode: 0 = auto, 1 = once, 2 = on, 3 = off |
+| `C43` / `C45` | Hot water boost hours left (write 1-3 to start, 0 to cancel) / on/off status |
 | `S17` / `S18` | Temperature offset zone 1 / zone 2 (0.5 °C steps, 6 = 0) |
 | `S06` | System type: 0 = CH1, 1 = CH1+CH2, 2 = CH1 + hot water |
 | `S03` | Battery: `0` = OK |
@@ -146,7 +159,7 @@ login fails, try the password without the special characters.
 
 ## Known limitations
 
-* Hot water is not exposed.
+* The hot water schedule is not exposed.
 * Advance, skip and delay are not implemented: the thermostat has no such
   commands, so they would be Home Assistant timers; an automation does the same.
 * The API host is the EMEA endpoint used by the app; other regions are untested.

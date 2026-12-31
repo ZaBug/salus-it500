@@ -118,3 +118,37 @@ def test_offset_value():
     for offset in (-3.5, 3.5):
         with pytest.raises(ValueError):
             model.offset_value(offset)
+
+
+def test_hot_water_only_on_hot_water_systems():
+    values = {"C42": "1", "C43": "2", "C45": "1"}
+    assert model.decode(_attrs(S06="0", **values)).hot_water is None
+    assert model.decode(_attrs(S06="1", **values)).hot_water is None
+    state = model.decode(_attrs(S06="2", **values))
+    assert list(state.zones) == [model.Zone.ONE]
+    assert state.hot_water.mode is model.HotWaterMode.ONCE
+    assert state.hot_water.running is True
+    assert state.hot_water.boost_hours == 2
+
+
+def test_recorded_hot_water_device():
+    state = model.decode(api.parse_attributes(fixture_text("hot_water_attributes.xml")))
+    assert state.system_type is model.SystemType.CH1_HOT_WATER
+    assert list(state.zones) == [model.Zone.ONE]
+    assert state.zone1.temperature_offset == -1.0
+    assert state.hot_water.mode is model.HotWaterMode.AUTO
+    # Recorded just as a boost started: the hours arrived before the status changed.
+    assert state.hot_water.boost_hours == 1
+    assert state.hot_water.running is False
+
+
+def test_unknown_hot_water_mode():
+    assert model.decode(_attrs(S06="2", C42="7")).hot_water.mode is None
+
+
+def test_hot_water_report_counts_as_fresh():
+    attrs = _attrs(S06="2", A84="2000")
+    attrs["C45"] = Attribute("1", 5000)
+    # Boost hours are what a command writes, so they do not prove a report.
+    attrs["C43"] = Attribute("1", 9000)
+    assert model.decode(attrs).last_report_ms == 5000

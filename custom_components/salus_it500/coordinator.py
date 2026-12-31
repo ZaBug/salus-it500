@@ -27,7 +27,11 @@ from .const import (
 from .model import (
     ATTR_REFRESH,
     BOOST_HOURS,
+    HW_BOOST_HOURS,
+    HW_MODE,
+    HW_MODE_VALUES,
     SETPOINT,
+    HotWaterMode,
     Mode,
     ThermostatState,
     Zone,
@@ -197,6 +201,18 @@ class SalusCoordinator(DataUpdateCoordinator[ThermostatState]):
     async def async_cancel_boost(self, zone: Zone = Zone.ONE) -> None:
         """Stop a running boost."""
         await self._async_command([(zone.attr(BOOST_HOURS), "0")])
+
+    async def async_set_hot_water_mode(self, mode: HotWaterMode) -> None:
+        """Select auto / once / on / off for the hot water."""
+        await self._async_command([(HW_MODE, HW_MODE_VALUES[mode])])
+
+    async def async_set_hot_water_boost(self, hours: int) -> None:
+        """Boost the hot water for 1-3 hours; 0 cancels."""
+        if not 0 <= hours <= 3:
+            raise HomeAssistantError("Hot water boost hours must be 0-3")
+        await self._async_command(
+            [(HW_BOOST_HOURS, str(hours))], force=[HW_BOOST_HOURS] if hours else None
+        )
 
     async def async_set_temperature_offset(self, offset: float, zone: Zone = Zone.ONE) -> None:
         """Calibrate the zone's room temperature (-3 to +3 °C in 0.5 °C steps)."""

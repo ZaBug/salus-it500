@@ -1,15 +1,15 @@
-"""Temperature offset (calibration) of each zone."""
+"""Temperature offset (calibration) of each zone and hot water boost."""
 
 from __future__ import annotations
 
-from homeassistant.components.number import NumberEntity, NumberMode
-from homeassistant.const import EntityCategory, UnitOfTemperature
+from homeassistant.components.number import NumberDeviceClass, NumberEntity, NumberMode
+from homeassistant.const import EntityCategory, UnitOfTemperature, UnitOfTime
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .coordinator import SalusConfigEntry, SalusCoordinator
 from .entity import SalusEntity, zone_key
-from .model import MAX_OFFSET, MIN_OFFSET, OFFSET_STEP, Zone
+from .model import MAX_BOOST_HOURS, MAX_OFFSET, MIN_OFFSET, OFFSET_STEP, Zone
 
 
 async def async_setup_entry(
@@ -17,9 +17,14 @@ async def async_setup_entry(
     entry: SalusConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
-    """Add one offset per zone."""
+    """Add one offset per zone, and the boost on hot water systems."""
     coordinator = entry.runtime_data
-    async_add_entities(SalusOffsetNumber(coordinator, zone) for zone in coordinator.data.zones)
+    entities: list[NumberEntity] = [
+        SalusOffsetNumber(coordinator, zone) for zone in coordinator.data.zones
+    ]
+    if coordinator.data.hot_water is not None:
+        entities.append(SalusHotWaterBoostNumber(coordinator))
+    async_add_entities(entities)
 
 
 class SalusOffsetNumber(SalusEntity, NumberEntity):
@@ -52,3 +57,29 @@ class SalusOffsetNumber(SalusEntity, NumberEntity):
 
     async def async_set_native_value(self, value: float) -> None:
         await self.coordinator.async_set_temperature_offset(value, self.zone)
+
+
+class SalusHotWaterBoostNumber(SalusEntity, NumberEntity):
+    """Hot water boost hours left; set 1-3 to start a boost, 0 to cancel it."""
+
+    _attr_translation_key = "hot_water_boost"
+    _attr_device_class = NumberDeviceClass.DURATION
+    _attr_native_min_value = 0
+    _attr_native_max_value = MAX_BOOST_HOURS
+    _attr_native_step = 1
+    _attr_native_unit_of_measurement = UnitOfTime.HOURS
+
+    def __init__(self, coordinator: SalusCoordinator) -> None:
+        super().__init__(coordinator, "hot_water_boost")
+
+    @property
+    def available(self) -> bool:
+        return super().available and self.coordinator.data.hot_water is not None
+
+    @property
+    def native_value(self) -> int | None:
+        hot_water = self.coordinator.data.hot_water
+        return hot_water.boost_hours if hot_water else None
+
+    async def async_set_native_value(self, value: float) -> None:
+        await self.coordinator.async_set_hot_water_boost(round(value))
