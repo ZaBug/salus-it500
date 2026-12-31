@@ -208,6 +208,8 @@ class SalusCoordinator(DataUpdateCoordinator[ThermostatState]):
 
     async def async_set_hot_water_boost(self, hours: int) -> None:
         """Boost the hot water for 1-3 hours; 0 cancels."""
+        if not 0 <= hours <= 3:
+            raise HomeAssistantError("Hot water boost hours must be 0-3")
         await self._async_command(
             [(HW_BOOST_HOURS, str(hours))], force=[HW_BOOST_HOURS] if hours else None
         )
