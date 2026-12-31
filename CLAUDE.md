@@ -66,6 +66,11 @@ responses with the device id, user id and description replaced.
   `C45` status. Entities exist only when `S06 == 2`: heating-only units report
   the same attributes. Writing can start the boiler: test only with the owner's
   consent.
+- **Schedules:** `A00`-`A06`, `B00`-`B06`, `C00`-`C06` = Monday to Sunday. Each
+  character is a number: its code minus 48. Heating has 6 changes a day (hour,
+  minute, degrees, tenths), hot water 3 on/off pairs (hour, minute). Checked
+  against the app for zone 1 and hot water. Tenths, zone 2 and unused slots have
+  not been seen: a week that does not decode fully is `None`, never a guess.
 - **Battery:** `S03 == "0"` is OK; anything else is low (same rule as the
   website's `battery_check.php`).
 - **32/32 reading** (room and setpoint both 32 °C) means a broken session:
