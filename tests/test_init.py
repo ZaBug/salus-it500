@@ -299,6 +299,47 @@ async def test_hot_water(hass: HomeAssistant, fake_cloud) -> None:
         assert hass.states.get("number.home_hot_water_boost").state == str(hours)
 
 
+async def test_heating_next_change(hass: HomeAssistant, freezer) -> None:
+    await hass.config.async_set_time_zone("Europe/London")
+    freezer.move_to("2026-07-02 13:02:00+00:00")  # Thursday, 14:02 local
+    await _setup(hass)
+    # The recording is off: the schedule is shown in every mode.
+    assert hass.states.get("climate.home").state == HVACMode.OFF
+    state = hass.states.get("sensor.home_heating_next_change")
+    assert state.state == "2026-07-02T15:00:00+00:00"
+    assert state.attributes["next_temp"] == 21.0
+    schedule = state.attributes["schedule"]
+    assert list(schedule) == [
+        "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
+    ]
+    assert all(len(changes) == 6 for changes in schedule.values())
+    assert schedule["monday"][0] == {"time": "06:00", "temp": 21.0}
+    assert hass.states.get("sensor.home_hot_water_next_change") is None
+
+
+async def test_hot_water_next_change(hass: HomeAssistant, fake_cloud, freezer) -> None:
+    await hass.config.async_set_time_zone("Europe/London")
+    freezer.move_to("2026-12-31 14:02:00+00:00")
+    fake_cloud.hot_water = True
+    entry = await _setup(hass)
+    state = hass.states.get("sensor.home_hot_water_next_change")
+    assert state.state == "2026-12-31T18:00:00+00:00"
+    assert state.attributes["next_state"] == "on"
+    assert state.attributes["schedule"]["monday"][1] == {"time": "07:40", "state": "off"}
+    heating = hass.states.get("sensor.home_heating_next_change")
+    assert heating.state == "2026-12-31T16:00:00+00:00"
+    assert heating.attributes["next_temp"] == 19.0
+
+    # A day that cannot be decoded hides the whole week.
+    fake_cloud.last.attributes["C03"] = Attribute("", 1)
+    await entry.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+    state = hass.states.get("sensor.home_hot_water_next_change")
+    assert state.state == "unknown"
+    assert state.attributes["next_state"] is None
+    assert state.attributes["schedule"] is None
+
+
 async def test_diagnostics_redacts_credentials(hass: HomeAssistant) -> None:
     from custom_components.salus_it500.diagnostics import async_get_config_entry_diagnostics
 

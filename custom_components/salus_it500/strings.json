@@ -101,6 +101,15 @@
       },
       "zone2_boost_hours": {
         "name": "Zone 2 boost remaining"
+      },
+      "heating_next_change": {
+        "name": "Heating next change"
+      },
+      "zone2_heating_next_change": {
+        "name": "Zone 2 heating next change"
+      },
+      "hot_water_next_change": {
+        "name": "Hot water next change"
       }
     },
     "binary_sensor": {

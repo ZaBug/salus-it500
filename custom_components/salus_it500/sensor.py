@@ -18,13 +18,21 @@ from homeassistant.const import (
     UnitOfTemperature,
     UnitOfTime,
 )
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.typing import StateType
+from homeassistant.util import dt as dt_util
 
 from .coordinator import SalusConfigEntry, SalusCoordinator
 from .entity import SalusEntity, zone_key
-from .model import ThermostatState, Zone, ZoneState
+from .model import (
+    WEEKDAYS,
+    Schedule,
+    ThermostatState,
+    Zone,
+    ZoneState,
+    next_change,
+)
 
 
 def _timestamp(ms: int) -> datetime | None:
@@ -106,6 +114,9 @@ async def async_setup_entry(
         for description in ZONE_SENSORS
     ]
     entities += [SalusSystemSensor(coordinator, description) for description in SYSTEM_SENSORS]
+    entities += [SalusHeatingNextChange(coordinator, zone) for zone in coordinator.data.zones]
+    if coordinator.data.hot_water is not None:
+        entities.append(SalusHotWaterNextChange(coordinator))
     async_add_entities(entities)
 
 
@@ -149,3 +160,93 @@ class SalusSystemSensor(SalusEntity, SensorEntity):
     @property
     def native_value(self) -> StateType | datetime:
         return self.entity_description.value_fn(self.coordinator.data)
+
+
+class SalusNextChange(SalusEntity, SensorEntity):
+    """Time of the next schedule change, with the stored week as an attribute.
+
+    Shown in every mode, even while the schedule is not in control.
+    """
+
+    _attr_device_class = SensorDeviceClass.TIMESTAMP
+    _unrecorded_attributes = frozenset({"schedule"})
+    _value_name: str
+
+    @property
+    def _schedule(self) -> Schedule | None:
+        raise NotImplementedError
+
+    def _format(self, value: float | bool) -> float | str:
+        return value
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        self._update()
+
+    @callback
+    def _handle_coordinator_update(self) -> None:
+        self._update()
+        super()._handle_coordinator_update()
+
+    def _update(self) -> None:
+        """Set the state and attributes together, so they describe the same change."""
+        when = value = week = None
+        schedule = self._schedule
+        if schedule is not None:
+            week = {day: [] for day in WEEKDAYS}
+            for change in schedule:
+                week[WEEKDAYS[change.weekday]].append(
+                    {
+                        "time": f"{change.hour:02d}:{change.minute:02d}",
+                        self._value_name: self._format(change.value),
+                    }
+                )
+            upcoming = next_change(schedule, dt_util.now())
+            if upcoming is not None:
+                when, change = upcoming
+                value = self._format(change.value)
+        self._attr_native_value = when
+        self._attr_extra_state_attributes = {f"next_{self._value_name}": value, "schedule": week}
+
+
+class SalusHeatingNextChange(SalusNextChange):
+    """Next scheduled setpoint of a zone."""
+
+    _value_name = "temp"
+
+    def __init__(self, coordinator: SalusCoordinator, zone: Zone) -> None:
+        key = zone_key(zone, "heating_next_change")
+        super().__init__(coordinator, key)
+        self._attr_translation_key = key
+        self.zone = zone
+
+    @property
+    def available(self) -> bool:
+        return super().available and self.zone in self.coordinator.data.zones
+
+    @property
+    def _schedule(self) -> Schedule | None:
+        zone = self.coordinator.data.zones.get(self.zone)
+        return zone.schedule if zone else None
+
+
+class SalusHotWaterNextChange(SalusNextChange):
+    """Next time the schedule turns the hot water on or off."""
+
+    _attr_translation_key = "hot_water_next_change"
+    _value_name = "state"
+
+    def __init__(self, coordinator: SalusCoordinator) -> None:
+        super().__init__(coordinator, "hot_water_next_change")
+
+    @property
+    def available(self) -> bool:
+        return super().available and self.coordinator.data.hot_water is not None
+
+    @property
+    def _schedule(self) -> Schedule | None:
+        hot_water = self.coordinator.data.hot_water
+        return hot_water.schedule if hot_water else None
+
+    def _format(self, value: float | bool) -> str:
+        return "on" if value else "off"
