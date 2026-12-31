@@ -127,6 +127,9 @@
       },
       "zone2_room_sensor": {
         "name": "Zone 2 room sensor"
+      },
+      "hot_water": {
+        "name": "Hot water"
       }
     },
     "button": {
@@ -140,6 +143,20 @@
       },
       "zone2_temperature_offset": {
         "name": "Zone 2 temperature offset"
+      },
+      "hot_water_boost": {
+        "name": "Hot water boost"
+      }
+    },
+    "select": {
+      "hot_water_mode": {
+        "name": "Hot water mode",
+        "state": {
+          "auto": "Auto",
+          "once": "Once",
+          "on": "On",
+          "off": "Off"
+        }
       }
     }
   },
