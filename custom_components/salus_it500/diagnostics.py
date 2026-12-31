@@ -19,7 +19,8 @@ TO_REDACT = {CONF_DEVICE_ID, CONF_USERNAME, CONF_PASSWORD}
 def _state(state: ThermostatState | None) -> dict[str, Any] | None:
     if state is None:
         return None
-    data = {f.name: getattr(state, f.name) for f in fields(state) if f.name != "zones"}
+    data = {f.name: getattr(state, f.name) for f in fields(state) if f.name not in ("zones", "hot_water")}
+    data["hot_water"] = asdict(state.hot_water) if state.hot_water else None
     data["zones"] = {f"zone{zone.value}": asdict(zs) for zone, zs in state.zones.items()}
     return data
 

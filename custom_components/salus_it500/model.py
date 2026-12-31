@@ -18,6 +18,12 @@ FROST_ACTIVE = "90"
 BOOST_HOURS = "91"  # hours left; writing N > 0 starts a boost, 0 cancels it
 MANUAL = "92"  # 1 = manual mode
 
+# Hot water, only meaningful on CH1 + hot water systems.
+HW_MODE = "C42"
+HW_BOOST_HOURS = "C43"  # hours left; writing N > 0 starts a boost, 0 cancels it
+HW_RELAY = "C45"
+HW_REPORT_ATTRS = (HW_MODE, HW_RELAY)
+
 ATTR_BATTERY = "S03"  # "0" = OK (same rule as the website's battery_check.php)
 ATTR_SYSTEM_TYPE = "S06"
 ATTR_FROST_TEMP = "S09"
@@ -88,6 +94,34 @@ class Mode(StrEnum):
     TEMP_HOLD = "temp_hold"
 
 
+class HotWaterMode(StrEnum):
+    """Hot water operating mode."""
+
+    AUTO = "auto"
+    ONCE = "once"
+    ON = "on"
+    OFF = "off"
+
+
+# The API label gives the order: "Hot Water Mode(Auto, Once, On or Off)".
+HW_MODE_VALUES = {
+    HotWaterMode.AUTO: "0",
+    HotWaterMode.ONCE: "1",
+    HotWaterMode.ON: "2",
+    HotWaterMode.OFF: "3",
+}
+
+
+@dataclass(frozen=True, slots=True)
+class HotWaterState:
+    """Decoded state of the hot water channel."""
+
+    mode: HotWaterMode | None
+    running: bool | None
+    boost_hours: int | None
+    last_report_ms: int
+
+
 @dataclass(frozen=True, slots=True)
 class ZoneState:
     """Decoded state of one heating zone."""
@@ -112,6 +146,7 @@ class ThermostatState:
     """Decoded zones plus system diagnostics."""
 
     zones: dict[Zone, ZoneState]
+    hot_water: HotWaterState | None
     system_type: SystemType | None
     battery_low: bool | None
     online: bool | None
@@ -127,8 +162,11 @@ class ThermostatState:
 
     @property
     def last_report_ms(self) -> int:
-        """Newest report of any zone."""
-        return max(zone.last_report_ms for zone in self.zones.values())
+        """Newest report of any zone or the hot water."""
+        reports = [zone.last_report_ms for zone in self.zones.values()]
+        if self.hot_water is not None:
+            reports.append(self.hot_water.last_report_ms)
+        return max(reports)
 
     @property
     def plausible(self) -> bool:
@@ -204,8 +242,24 @@ def decode_zone(attrs: dict[str, Attribute], zone: Zone) -> ZoneState:
     )
 
 
+def decode_hot_water(attrs: dict[str, Attribute]) -> HotWaterState:
+    """Decode the hot water channel."""
+    raw_mode = _value(attrs, HW_MODE)
+    return HotWaterState(
+        mode=next((mode for mode, value in HW_MODE_VALUES.items() if value == raw_mode), None),
+        running=_flag(attrs, HW_RELAY),
+        boost_hours=_int(attrs, HW_BOOST_HOURS),
+        last_report_ms=max(
+            (attrs[name].updated_ms for name in HW_REPORT_ATTRS if name in attrs), default=0
+        ),
+    )
+
+
 def decode(attrs: dict[str, Attribute]) -> ThermostatState:
-    """Decode the attributes of an iT500. Zone 2 only exists on CH1+CH2 systems."""
+    """Decode the attributes of an iT500.
+
+    Zone 2 only exists on CH1+CH2 systems and hot water on CH1 + hot water systems.
+    """
     raw_type = _int(attrs, ATTR_SYSTEM_TYPE)
     try:
         system_type = SystemType(raw_type) if raw_type is not None else None
@@ -215,8 +269,10 @@ def decode(attrs: dict[str, Attribute]) -> ThermostatState:
     if system_type is SystemType.CH1_CH2:
         zones[Zone.TWO] = decode_zone(attrs, Zone.TWO)
     battery = _value(attrs, ATTR_BATTERY)
+    hot_water = decode_hot_water(attrs) if system_type is SystemType.CH1_HOT_WATER else None
     return ThermostatState(
         zones=zones,
+        hot_water=hot_water,
         system_type=system_type,
         battery_low=None if battery is None else battery != "0",
         online=_flag(attrs, ATTR_ONLINE),
